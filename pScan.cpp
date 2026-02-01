@@ -1,6 +1,3 @@
-// pScan - multi-threaded port scanner
-// build: g++ pScan.cpp -o pScan.exe -std=c++17 -static -lws2_32
-
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0601
 #endif
@@ -26,7 +23,6 @@ void setColor(int color) {
     SetConsoleTextAttribute(hConsole, color);
 }
 
-// clear the current line
 void clearLine() {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     GetConsoleScreenBufferInfo(hConsole, &csbi);
@@ -159,7 +155,7 @@ int main() {
         Sleep(interval < 15 ? 15 : interval);
     }
 
-    Sleep(2000);  // let the last ports finish
+    Sleep(2000);
 
     auto end = std::chrono::steady_clock::now();
     long long elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
