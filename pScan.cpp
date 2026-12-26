@@ -1,9 +1,23 @@
+#ifdef _WIN32
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0601
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define closesocket close
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -15,16 +29,25 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
 HANDLE hConsole;
+#endif
 std::mutex printMutex;
 std::atomic<int> scannedCount(0);
 std::atomic<int> openCount(0);
 
 void setColor(int color) {
+#ifdef _WIN32
     SetConsoleTextAttribute(hConsole, color);
+#else
+    static const char* codes[] = { "0", "34", "32", "36", "31", "35", "33", "37",
+                                   "90", "94", "92", "96", "91", "95", "93", "97" };
+    std::cout << "\033[" << codes[color & 15] << "m";
+#endif
 }
 
 void clearLine() {
+#ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     GetConsoleScreenBufferInfo(hConsole, &csbi);
     COORD pos = {0, csbi.dwCursorPosition.Y};
@@ -32,6 +55,30 @@ void clearLine() {
     FillConsoleOutputCharacterA(hConsole, ' ', csbi.dwSize.X, pos, &written);
     FillConsoleOutputAttribute(hConsole, 7, csbi.dwSize.X, pos, &written);
     SetConsoleCursorPosition(hConsole, pos);
+#else
+    std::cout << "\033[2K\r";
+#endif
+}
+
+static void setTitle(const std::string& title) {
+#ifdef _WIN32
+    SetConsoleTitleA(title.c_str());
+#else
+    std::cout << "\033]0;" << title << "\007" << std::flush;
+#endif
+}
+
+static void pauseEnd() {
+#ifdef _WIN32
+    system("pause");
+#else
+    if (isatty(STDIN_FILENO)) {
+        std::cout << "Press enter to continue . . . " << std::flush;
+        std::string line;
+        if (std::cin.peek() == '\n') std::cin.get();
+        std::getline(std::cin, line);
+    }
+#endif
 }
 
 
@@ -55,8 +102,10 @@ static std::string normalizeTarget(std::string t) {
 }
 
 int main() {
+#ifdef _WIN32
     hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-    SetConsoleTitleA("pScan Developed by: @rhino241");
+#endif
+    setTitle("pScan Developed by: @rhino241");
 
     setColor(4);
     std::cout << "****************************************" << std::endl;
@@ -99,7 +148,7 @@ int main() {
     if (target.empty()) {
         setColor(4);
         std::cout << "No host found in the target." << std::endl;
-        system("pause");
+        pauseEnd();
         return 1;
     }
     setColor(7);
@@ -108,7 +157,7 @@ int main() {
     if (!(std::cin >> startPort)) {
         setColor(4);
         std::cout << "Invalid start port." << std::endl;
-        system("pause");
+        pauseEnd();
         return 1;
     }
     setColor(7);
@@ -117,7 +166,7 @@ int main() {
     if (!(std::cin >> endPort)) {
         setColor(4);
         std::cout << "Invalid end port." << std::endl;
-        system("pause");
+        pauseEnd();
         return 1;
     }
     setColor(7);
@@ -126,19 +175,21 @@ int main() {
     if (!(std::cin >> interval) || interval < 0) {
         setColor(4);
         std::cout << "Invalid interval." << std::endl;
-        system("pause");
+        pauseEnd();
         return 1;
     }
 
     if (startPort < 1 || endPort > 65535 || startPort > endPort) {
         setColor(4);
         std::cout << "Port range must be 1-65535 with start <= end." << std::endl;
-        system("pause");
+        pauseEnd();
         return 1;
     }
 
+#ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
 
     addrinfo hints{};
     hints.ai_family = AF_INET;
@@ -148,8 +199,10 @@ int main() {
         setColor(4);
         std::cout << "Could not resolve " << target << std::endl;
         setColor(7);
+        #ifdef _WIN32
         WSACleanup();
-        system("pause");
+#endif
+        pauseEnd();
         return 1;
     }
     char resolved[INET_ADDRSTRLEN] = {0};
@@ -168,7 +221,7 @@ int main() {
     for (int port = startPort; port <= endPort; ++port) {
         std::string title = "Target|" + ip + "|    Scanned|" + std::to_string(scannedCount.load()) +
                             "|    Open|" + std::to_string(openCount.load()) + "|";
-        SetConsoleTitleA(title.c_str());
+        setTitle(title);
 
         {
             std::lock_guard<std::mutex> lock(printMutex);
@@ -189,8 +242,12 @@ int main() {
             addr.sin_port = htons(port);
             inet_pton(AF_INET, ip.c_str(), &addr.sin_addr);
 
+#ifdef _WIN32
             u_long nonBlocking = 1;
             ioctlsocket(sock, FIONBIO, &nonBlocking);
+#else
+            fcntl(sock, F_SETFL, fcntl(sock, F_GETFL, 0) | O_NONBLOCK);
+#endif
             connect(sock, (sockaddr*)&addr, sizeof(addr));
 
             fd_set writeSet, errorSet;
@@ -203,10 +260,14 @@ int main() {
             timeout.tv_sec = 0;
             timeout.tv_usec = 500000;
 
+#ifdef _WIN32
             int result = select(0, NULL, &writeSet, &errorSet, &timeout);
+#else
+            int result = select(sock + 1, NULL, &writeSet, &errorSet, &timeout);
+#endif
             if (result > 0 && FD_ISSET(sock, &writeSet) && !FD_ISSET(sock, &errorSet)) {
                 int error = 0;
-                int len = sizeof(error);
+                socklen_t len = sizeof(error);
                 getsockopt(sock, SOL_SOCKET, SO_ERROR, (char*)&error, &len);
                 if (error == 0) {
                     openCount++;
@@ -224,7 +285,11 @@ int main() {
             scannedCount++;
         });
 
+#ifdef _WIN32
         Sleep(interval < 15 ? 15 : interval);
+#else
+        usleep((interval < 15 ? 15 : interval) * 1000);
+#endif
     }
 
     for (auto& w : workers) w.join();
@@ -235,7 +300,7 @@ int main() {
 
     std::string title = "Target|" + ip + "|    Scanned|" + std::to_string(scannedCount.load()) +
                         "|    Open|" + std::to_string(openCount.load()) + "|";
-    SetConsoleTitleA(title.c_str());
+    setTitle(title);
 
     setColor(4);
     std::cout << "\n\nScan Complete! Elapsed time: ";
@@ -254,7 +319,9 @@ int main() {
     }
     std::cout << std::endl;
 
-    WSACleanup();
-    system("pause");
+    #ifdef _WIN32
+        WSACleanup();
+#endif
+    pauseEnd();
     return 0;
 }
