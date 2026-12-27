@@ -40,9 +40,11 @@ void setColor(int color) {
 #ifdef _WIN32
     SetConsoleTextAttribute(hConsole, color);
 #else
-    static const char* codes[] = { "0", "34", "32", "36", "31", "35", "33", "37",
-                                   "90", "94", "92", "96", "91", "95", "93", "97" };
-    std::cout << "\033[" << codes[color & 15] << "m";
+    static const char* codes[] = { "12;12;12", "0;55;218", "19;161;14", "58;150;221",
+                                   "197;15;31", "136;23;152", "193;156;0", "204;204;204",
+                                   "118;118;118", "59;120;255", "22;198;12", "97;214;214",
+                                   "231;72;86", "180;0;158", "249;241;165", "242;242;242" };
+    std::cout << "\033[38;2;" << codes[color & 15] << "m";
 #endif
 }
 
@@ -179,9 +181,9 @@ int main() {
         return 1;
     }
 
-    if (startPort < 1 || endPort > 65535 || startPort > endPort) {
+    if (startPort < 0 || endPort > 65535 || startPort > endPort) {
         setColor(4);
-        std::cout << "Port range must be 1-65535 with start <= end." << std::endl;
+        std::cout << "Port range must be 0-65535 with start <= end." << std::endl;
         pauseEnd();
         return 1;
     }
