@@ -1,5 +1,5 @@
 # pScan
-Multi-threaded port scanner written in C++
+Multi-threaded port scanner written in C++ for Windows and Linux
 
 ## Build
 ```
